@@ -1,0 +1,11 @@
+# Credenciales locales (nunca subir)
+.env
+app/config
+
+# Caché de Python
+__pycache__/
+*.pyc
+
+# Entorno virtual
+.venv/
+venv/
