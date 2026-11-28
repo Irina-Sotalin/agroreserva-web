@@ -368,72 +368,249 @@ with tab_reserva:
 
 
 # Sección de verificación: lectura de lo almacenado en la base de datos (SELECT).
+# --- MÓDULO: CONSULTA (SELECT), EDICIÓN (UPDATE), ESTADO Y ELIMINACIÓN (DELETE) ---
 with tab_registros:
-    st.markdown('<p class="section-title">Registros almacenados</p>', unsafe_allow_html=True)
+    st.markdown('<p class="section-title">Gestión y consulta de reservas</p>', unsafe_allow_html=True)
     st.markdown(
-        '<p class="section-desc">Vista de verificación para confirmar que los datos se guardaron en la base de datos.</p>',
+        '<p class="section-desc">Consulta general con INNER JOIN, edición de reservas, '
+        'cambio de estado y eliminación de registros de prueba.</p>',
         unsafe_allow_html=True,
     )
 
     if not hay_conexion:
         st.info("Esta sección necesita conexión con la base de datos.")
-        st.stop()
+    else:
+        # Mensajes de retroalimentación tras editar, cambiar estado o eliminar.
+        if msg_gestion := st.session_state.pop("_msg_gestion", None):
+            st.success(msg_gestion)
+        if err_gestion := st.session_state.pop("_err_gestion", None):
+            st.error(err_gestion)
 
-    clientes_df = pd.DataFrame(
-        consultar(
-            """SELECT cedula, nombres, telefono, correo
-               FROM Clientes ORDER BY id_cliente DESC"""
+        # 1. LISTAR INFORMACIÓN (SELECT con INNER JOIN)
+        clientes_df = pd.DataFrame(
+            consultar(
+                """SELECT cedula, nombres, telefono, correo
+                   FROM Clientes ORDER BY id_cliente DESC"""
+            )
         )
-    )
-    # INNER JOIN para mostrar nombres en lugar de los identificadores de las llaves foráneas.
-    reservas_df = pd.DataFrame(
-        consultar(
-            """SELECT r.id_reserva, c.nombres AS cliente, z.nombre_zona AS zona,
-                      m.nombre_plato AS plato, r.fecha_reserva,
-                      r.cantidad_personas, r.estado_reserva
+
+        reservas_rows = consultar(
+            """SELECT r.id_reserva,
+                      r.id_cliente,
+                      r.id_zona,
+                      r.id_plato,
+                      c.nombres AS cliente,
+                      z.nombre_zona AS zona,
+                      m.nombre_plato AS plato,
+                      m.precio_unitario,
+                      r.fecha_reserva,
+                      r.cantidad_personas,
+                      r.estado_reserva
                FROM Reservas r
                INNER JOIN Clientes c ON r.id_cliente = c.id_cliente
                INNER JOIN Zonas_Mesas z ON r.id_zona = z.id_zona
                INNER JOIN Menu_Platos m ON r.id_plato = m.id_plato
-               ORDER BY r.fecha_reserva, r.id_reserva"""
+               ORDER BY r.id_reserva ASC"""
         )
-    )
+        reservas_df = pd.DataFrame(reservas_rows)
 
-    st.markdown("**Clientes**")
-    if clientes_df.empty:
-        st.info("No hay clientes registrados.")
-    else:
-        st.dataframe(
-            clientes_df,
-            hide_index=True,
-            use_container_width=True,
-            column_config={
-                "cedula": st.column_config.TextColumn("Cédula"),
-                "nombres": st.column_config.TextColumn("Nombres"),
-                "telefono": st.column_config.TextColumn("Teléfono"),
-                "correo": st.column_config.TextColumn("Correo"),
-            },
+        st.markdown("### 1. Listado general de reservas (INNER JOIN)")
+        filtro_estado = st.selectbox(
+            "Filtrar vista por estado",
+            ["Todas", "Activas (Pendiente / Confirmada)", "Pendiente", "Confirmada", "Cancelada"],
+            key="filtro_estado_reserva",
         )
 
-    st.write("")
-    st.markdown("**Reservas**")
-    if reservas_df.empty:
-        st.info("No hay reservas registradas.")
-    else:
-        tabla_reservas = reservas_df.style.map(
-            lambda v: COLOR_ESTADO.get(v, ""), subset=["estado_reserva"]
-        )
-        st.dataframe(
-            tabla_reservas,
-            hide_index=True,
-            use_container_width=True,
-            column_config={
-                "id_reserva": st.column_config.NumberColumn("N.º", format="%d"),
-                "cliente": st.column_config.TextColumn("Cliente"),
-                "zona": st.column_config.TextColumn("Zona"),
-                "plato": st.column_config.TextColumn("Plato"),
-                "fecha_reserva": st.column_config.DateColumn("Fecha", format="DD/MM/YYYY"),
-                "cantidad_personas": st.column_config.NumberColumn("Personas"),
-                "estado_reserva": st.column_config.TextColumn("Estado"),
-            },
-        )
+        if reservas_df.empty:
+            st.info("No hay reservas registradas.")
+            df_visible = pd.DataFrame()
+        else:
+            if filtro_estado == "Activas (Pendiente / Confirmada)":
+                df_visible = reservas_df[reservas_df["estado_reserva"].isin(["Pendiente", "Confirmada"])]
+            elif filtro_estado != "Todas":
+                df_visible = reservas_df[reservas_df["estado_reserva"] == filtro_estado]
+            else:
+                df_visible = reservas_df
+
+            if df_visible.empty:
+                st.info(f"No hay reservas con el filtro '{filtro_estado}'.")
+            else:
+                columnas_tabla = [
+                    "id_reserva",
+                    "cliente",
+                    "zona",
+                    "plato",
+                    "fecha_reserva",
+                    "cantidad_personas",
+                    "estado_reserva",
+                ]
+                tabla_styled = df_visible[columnas_tabla].style.map(
+                    lambda v: COLOR_ESTADO.get(v, ""), subset=["estado_reserva"]
+                )
+                st.dataframe(
+                    tabla_styled,
+                    hide_index=True,
+                    use_container_width=True,
+                    column_config={
+                        "id_reserva": st.column_config.NumberColumn("N.º", format="%d"),
+                        "cliente": st.column_config.TextColumn("Cliente"),
+                        "zona": st.column_config.TextColumn("Zona"),
+                        "plato": st.column_config.TextColumn("Plato"),
+                        "fecha_reserva": st.column_config.DateColumn("Fecha", format="DD/MM/YYYY"),
+                        "cantidad_personas": st.column_config.NumberColumn("Personas"),
+                        "estado_reserva": st.column_config.TextColumn("Estado"),
+                    },
+                )
+
+        st.divider()
+
+        # Selector de reserva para editar, cambiar estado o eliminar.
+        if reservas_rows:
+            st.markdown("### Seleccionar reserva para gestionar")
+            reserva_sel = st.selectbox(
+                "Reserva seleccionada",
+                reservas_rows,
+                format_func=lambda r: (
+                    f"#{r['id_reserva']} · {r['cliente']} · {r['plato']} · "
+                    f"{r['fecha_reserva']} · {r['cantidad_personas']} pers. [{r['estado_reserva']}]"
+                ),
+                key="sel_reserva_gestion",
+            )
+
+            col_edit, col_acc = st.columns([1.2, 1])
+
+            # 2. IMPLEMENTAR EDICIÓN (UPDATE: fecha, cantidad_personas, id_plato)
+            with col_edit:
+                st.markdown("#### 2. Editar reserva")
+                platos_disp = cargar_platos()
+                ids_platos = [p["id_plato"] for p in platos_disp]
+                idx_plato = ids_platos.index(reserva_sel["id_plato"]) if reserva_sel["id_plato"] in ids_platos else 0
+
+                fecha_actual = reserva_sel["fecha_reserva"]
+                if isinstance(fecha_actual, str):
+                    fecha_actual = date.fromisoformat(fecha_actual)
+                min_fecha_edit = min(date.today(), fecha_actual)
+
+                with st.form(f"form_editar_reserva_{reserva_sel['id_reserva']}", border=True):
+                    nueva_fecha = st.date_input(
+                        "Nueva fecha de reserva *",
+                        value=fecha_actual,
+                        min_value=min_fecha_edit,
+                        format="DD/MM/YYYY",
+                    )
+                    nueva_cantidad = st.number_input(
+                        "Cantidad de personas *",
+                        min_value=1,
+                        max_value=500,
+                        step=1,
+                        value=int(reserva_sel["cantidad_personas"]),
+                    )
+                    nuevo_plato = st.selectbox(
+                        "Plato elegido *",
+                        platos_disp,
+                        index=idx_plato,
+                        format_func=lambda p: f"{p['nombre_plato']} · ${p['precio_unitario']}",
+                    )
+                    guardar_edicion = st.form_submit_button("Guardar cambios", type="primary")
+
+                    if guardar_edicion:
+                        if int(nueva_cantidad) < 1:
+                            st.error("La cantidad de personas debe ser mayor que cero.")
+                        else:
+                            try:
+                                ejecutar(
+                                    """UPDATE Reservas
+                                       SET fecha_reserva = %s,
+                                           cantidad_personas = %s,
+                                           id_plato = %s
+                                       WHERE id_reserva = %s""",
+                                    (nueva_fecha, int(nueva_cantidad), nuevo_plato["id_plato"], reserva_sel["id_reserva"]),
+                                )
+                                st.session_state["_msg_gestion"] = (
+                                    f"Reserva #{reserva_sel['id_reserva']} actualizada correctamente."
+                                )
+                                st.rerun()
+                            except psycopg2.Error as e:
+                                st.session_state["_err_gestion"] = f"Error al editar: {e.pgerror or e}"
+                                st.rerun()
+
+            # 3. CAMBIO DE ESTADO (UPDATE) Y ELIMINACIÓN CON CONFIRMACIÓN (DELETE)
+            with col_acc:
+                st.markdown("#### 3. Cambiar estado de reserva")
+                st.write(f"Estado actual: **{reserva_sel['estado_reserva']}**")
+
+                b1, b2, b3 = st.columns(3)
+                if b1.button("Pendiente", use_container_width=True, key=f"btn_pend_{reserva_sel['id_reserva']}"):
+                    try:
+                        ejecutar(
+                            "UPDATE Reservas SET estado_reserva = 'Pendiente' WHERE id_reserva = %s",
+                            (reserva_sel["id_reserva"],),
+                        )
+                        st.session_state["_msg_gestion"] = f"Reserva #{reserva_sel['id_reserva']} marcada como Pendiente."
+                        st.rerun()
+                    except psycopg2.Error as e:
+                        st.session_state["_err_gestion"] = f"Error al cambiar estado: {e.pgerror or e}"
+                        st.rerun()
+
+                if b2.button("Confirmada", type="primary", use_container_width=True, key=f"btn_conf_{reserva_sel['id_reserva']}"):
+                    try:
+                        ejecutar(
+                            "UPDATE Reservas SET estado_reserva = 'Confirmada' WHERE id_reserva = %s",
+                            (reserva_sel["id_reserva"],),
+                        )
+                        st.session_state["_msg_gestion"] = f"Reserva #{reserva_sel['id_reserva']} marcada como Confirmada."
+                        st.rerun()
+                    except psycopg2.Error as e:
+                        st.session_state["_err_gestion"] = f"Error al cambiar estado: {e.pgerror or e}"
+                        st.rerun()
+
+                if b3.button("Cancelada", use_container_width=True, key=f"btn_canc_{reserva_sel['id_reserva']}"):
+                    try:
+                        ejecutar(
+                            "UPDATE Reservas SET estado_reserva = 'Cancelada' WHERE id_reserva = %s",
+                            (reserva_sel["id_reserva"],),
+                        )
+                        st.session_state["_msg_gestion"] = f"Reserva #{reserva_sel['id_reserva']} marcada como Cancelada."
+                        st.rerun()
+                    except psycopg2.Error as e:
+                        st.session_state["_err_gestion"] = f"Error al cambiar estado: {e.pgerror or e}"
+                        st.rerun()
+
+                st.write("")
+                st.markdown("#### Eliminar registro de prueba")
+                confirmar_borrar = st.checkbox(
+                    f"Confirmo que deseo eliminar permanentemente la reserva #{reserva_sel['id_reserva']}.",
+                    key=f"chk_del_{reserva_sel['id_reserva']}",
+                )
+                if st.button(
+                    "Eliminar reserva",
+                    disabled=not confirmar_borrar,
+                    key=f"btn_del_{reserva_sel['id_reserva']}",
+                ):
+                    try:
+                        ejecutar(
+                            "DELETE FROM Reservas WHERE id_reserva = %s",
+                            (reserva_sel["id_reserva"],),
+                        )
+                        st.session_state["_msg_gestion"] = f"Reserva #{reserva_sel['id_reserva']} eliminada."
+                        st.rerun()
+                    except psycopg2.Error as e:
+                        st.session_state["_err_gestion"] = f"Error al eliminar: {e.pgerror or e}"
+                        st.rerun()
+
+        st.divider()
+        st.markdown("**Clientes registrados**")
+        if clientes_df.empty:
+            st.info("No hay clientes registrados.")
+        else:
+            st.dataframe(
+                clientes_df,
+                hide_index=True,
+                use_container_width=True,
+                column_config={
+                    "cedula": st.column_config.TextColumn("Cédula"),
+                    "nombres": st.column_config.TextColumn("Nombres"),
+                    "telefono": st.column_config.TextColumn("Teléfono"),
+                    "correo": st.column_config.TextColumn("Correo"),
+                },
+            )
