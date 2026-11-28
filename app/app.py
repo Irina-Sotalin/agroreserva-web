@@ -232,9 +232,9 @@ else:
     c3.metric("Zonas disponibles", len(cargar_zonas_disponibles()))
 st.write("")
 
-# Pestañas: registro de cliente, registro de reserva y verificación de lo almacenado.
-tab_cliente, tab_reserva, tab_registros = st.tabs(
-    ["Nuevo cliente", "Nueva reserva", "Registros almacenados"]
+# Pestañas: registro de cliente, registro de reserva, registros almacenados y reportes analíticos.
+tab_cliente, tab_reserva, tab_registros, tab_reportes = st.tabs(
+    ["Nuevo cliente", "Nueva reserva", "Registros almacenados", "Reportes"]
 )
 
 # Pestaña de cliente (INSERT en la tabla Clientes).
@@ -297,74 +297,73 @@ with tab_reserva:
 
     if not hay_conexion:
         st.info("Esta sección necesita conexión con la base de datos para cargar clientes, zonas y platos.")
-        st.stop()
-
-    clientes = cargar_clientes()
-    zonas = cargar_zonas_disponibles()
-    platos = cargar_platos()
-
-    # Sin datos base no se puede agendar: las llaves foráneas requieren registros existentes.
-    if not clientes or not zonas or not platos:
-        st.warning(
-            "Para agendar una reserva se necesita al menos un cliente, una zona disponible "
-            "y un plato registrado en la base de datos."
-        )
     else:
-        with st.form("form_reserva", border=True):
-            col1, col2 = st.columns(2)
-            with col1:
-                # Las listas guardan el registro completo; el ID se usa al insertar.
-                cliente = st.selectbox(
-                    "Cliente *",
-                    clientes,
-                    format_func=lambda c: f"{c['nombres']} · {c['cedula']}",
-                    key="r_cliente",
-                )
-                zona = st.selectbox(
-                    "Zona *",
-                    zonas,
-                    format_func=lambda z: f"{z['nombre_zona']} (capacidad {z['capacidad_maxima']})",
-                    key="r_zona",
-                )
-                fecha = st.date_input(
-                    "Fecha de la reserva *", min_value=date.today(), format="DD/MM/YYYY", key="r_fecha"
-                )
-            with col2:
-                plato = st.selectbox(
-                    "Plato *",
-                    platos,
-                    format_func=lambda p: f"{p['nombre_plato']} · ${p['precio_unitario']}",
-                    key="r_plato",
-                )
-                cantidad = st.number_input(
-                    "Cantidad de personas *", min_value=1, max_value=500, step=1, value=2, key="r_cantidad"
-                )
-                estado = st.selectbox("Estado inicial", ESTADOS_RESERVA, index=0, key="r_estado")
-            enviado_reserva = st.form_submit_button("Guardar reserva", type="primary")
+        clientes = cargar_clientes()
+        zonas = cargar_zonas_disponibles()
+        platos = cargar_platos()
 
-            if enviado_reserva:
-                cantidad_int = int(cantidad)
-                errores = validar_reserva(cantidad_int, fecha)
-                if not errores:
-                    try:
-                        ejecutar(
-                            """INSERT INTO Reservas
-                                   (id_cliente, id_zona, id_plato, fecha_reserva,
-                                    cantidad_personas, estado_reserva)
-                               VALUES (%s, %s, %s, %s, %s, %s)""",
-                            (cliente["id_cliente"], zona["id_zona"], plato["id_plato"],
-                             fecha, cantidad_int, estado),
-                        )
-                        # Total estimado: precio unitario multiplicado por la cantidad de personas.
-                        total = float(plato["precio_unitario"]) * cantidad_int
-                        st.session_state["_msg_reserva"] = (
-                            f"La reserva de {cliente['nombres']} se registró para el {fecha.strftime('%d/%m/%Y')}.",
-                            f"Total estimado: ${total:,.2f} ({cantidad_int} × {plato['nombre_plato']})",
-                        )
-                        st.rerun()
-                    except psycopg2.Error as e:
-                        st.error(f"No se pudo guardar la reserva: {e.pgerror or e}")
-                mostrar_errores(errores)
+        # Sin datos base no se puede agendar: las llaves foráneas requieren registros existentes.
+        if not clientes or not zonas or not platos:
+            st.warning(
+                "Para agendar una reserva se necesita al menos un cliente, una zona disponible "
+                "y un plato registrado en la base de datos."
+            )
+        else:
+            with st.form("form_reserva", border=True):
+                col1, col2 = st.columns(2)
+                with col1:
+                    # Las listas guardan el registro completo; el ID se usa al insertar.
+                    cliente = st.selectbox(
+                        "Cliente *",
+                        clientes,
+                        format_func=lambda c: f"{c['nombres']} · {c['cedula']}",
+                        key="r_cliente",
+                    )
+                    zona = st.selectbox(
+                        "Zona *",
+                        zonas,
+                        format_func=lambda z: f"{z['nombre_zona']} (capacidad {z['capacidad_maxima']})",
+                        key="r_zona",
+                    )
+                    fecha = st.date_input(
+                        "Fecha de la reserva *", min_value=date.today(), format="DD/MM/YYYY", key="r_fecha"
+                    )
+                with col2:
+                    plato = st.selectbox(
+                        "Plato *",
+                        platos,
+                        format_func=lambda p: f"{p['nombre_plato']} · ${p['precio_unitario']}",
+                        key="r_plato",
+                    )
+                    cantidad = st.number_input(
+                        "Cantidad de personas *", min_value=1, max_value=500, step=1, value=2, key="r_cantidad"
+                    )
+                    estado = st.selectbox("Estado inicial", ESTADOS_RESERVA, index=0, key="r_estado")
+                enviado_reserva = st.form_submit_button("Guardar reserva", type="primary")
+
+                if enviado_reserva:
+                    cantidad_int = int(cantidad)
+                    errores = validar_reserva(cantidad_int, fecha)
+                    if not errores:
+                        try:
+                            ejecutar(
+                                """INSERT INTO Reservas
+                                       (id_cliente, id_zona, id_plato, fecha_reserva,
+                                        cantidad_personas, estado_reserva)
+                                   VALUES (%s, %s, %s, %s, %s, %s)""",
+                                (cliente["id_cliente"], zona["id_zona"], plato["id_plato"],
+                                 fecha, cantidad_int, estado),
+                            )
+                            # Total estimado: precio unitario multiplicado por la cantidad de personas.
+                            total = float(plato["precio_unitario"]) * cantidad_int
+                            st.session_state["_msg_reserva"] = (
+                                f"La reserva de {cliente['nombres']} se registró para el {fecha.strftime('%d/%m/%Y')}.",
+                                f"Total estimado: ${total:,.2f} ({cantidad_int} × {plato['nombre_plato']})",
+                            )
+                            st.rerun()
+                        except psycopg2.Error as e:
+                            st.error(f"No se pudo guardar la reserva: {e.pgerror or e}")
+                    mostrar_errores(errores)
 
 
 # Sección de verificación: lectura de lo almacenado en la base de datos (SELECT).
@@ -377,63 +376,268 @@ with tab_registros:
 
     if not hay_conexion:
         st.info("Esta sección necesita conexión con la base de datos.")
-        st.stop()
-
-    clientes_df = pd.DataFrame(
-        consultar(
-            """SELECT cedula, nombres, telefono, correo
-               FROM Clientes ORDER BY id_cliente DESC"""
-        )
-    )
-    # INNER JOIN para mostrar nombres en lugar de los identificadores de las llaves foráneas.
-    reservas_df = pd.DataFrame(
-        consultar(
-            """SELECT r.id_reserva, c.nombres AS cliente, z.nombre_zona AS zona,
-                      m.nombre_plato AS plato, r.fecha_reserva,
-                      r.cantidad_personas, r.estado_reserva
-               FROM Reservas r
-               INNER JOIN Clientes c ON r.id_cliente = c.id_cliente
-               INNER JOIN Zonas_Mesas z ON r.id_zona = z.id_zona
-               INNER JOIN Menu_Platos m ON r.id_plato = m.id_plato
-               ORDER BY r.fecha_reserva, r.id_reserva"""
-        )
-    )
-
-    st.markdown("**Clientes**")
-    if clientes_df.empty:
-        st.info("No hay clientes registrados.")
     else:
-        st.dataframe(
-            clientes_df,
-            hide_index=True,
-            use_container_width=True,
-            column_config={
-                "cedula": st.column_config.TextColumn("Cédula"),
-                "nombres": st.column_config.TextColumn("Nombres"),
-                "telefono": st.column_config.TextColumn("Teléfono"),
-                "correo": st.column_config.TextColumn("Correo"),
-            },
+        clientes_df = pd.DataFrame(
+            consultar(
+                """SELECT cedula, nombres, telefono, correo
+                   FROM Clientes ORDER BY id_cliente DESC"""
+            )
+        )
+        # INNER JOIN para mostrar nombres en lugar de los identificadores de las llaves foráneas.
+        reservas_df = pd.DataFrame(
+            consultar(
+                """SELECT r.id_reserva, c.nombres AS cliente, z.nombre_zona AS zona,
+                          m.nombre_plato AS plato, r.fecha_reserva,
+                          r.cantidad_personas, r.estado_reserva
+                   FROM Reservas r
+                   INNER JOIN Clientes c ON r.id_cliente = c.id_cliente
+                   INNER JOIN Zonas_Mesas z ON r.id_zona = z.id_zona
+                   INNER JOIN Menu_Platos m ON r.id_plato = m.id_plato
+                   ORDER BY r.fecha_reserva, r.id_reserva"""
+            )
         )
 
-    st.write("")
-    st.markdown("**Reservas**")
-    if reservas_df.empty:
-        st.info("No hay reservas registradas.")
+        st.markdown("**Clientes**")
+        if clientes_df.empty:
+            st.info("No hay clientes registrados.")
+        else:
+            st.dataframe(
+                clientes_df,
+                hide_index=True,
+                use_container_width=True,
+                column_config={
+                    "cedula": st.column_config.TextColumn("Cédula"),
+                    "nombres": st.column_config.TextColumn("Nombres"),
+                    "telefono": st.column_config.TextColumn("Teléfono"),
+                    "correo": st.column_config.TextColumn("Correo"),
+                },
+            )
+
+        st.write("")
+        st.markdown("**Reservas**")
+        if reservas_df.empty:
+            st.info("No hay reservas registradas.")
+        else:
+            tabla_reservas = reservas_df.style.map(
+                lambda v: COLOR_ESTADO.get(v, ""), subset=["estado_reserva"]
+            )
+            st.dataframe(
+                tabla_reservas,
+                hide_index=True,
+                use_container_width=True,
+                column_config={
+                    "id_reserva": st.column_config.NumberColumn("N.º", format="%d"),
+                    "cliente": st.column_config.TextColumn("Cliente"),
+                    "zona": st.column_config.TextColumn("Zona"),
+                    "plato": st.column_config.TextColumn("Plato"),
+                    "fecha_reserva": st.column_config.DateColumn("Fecha", format="DD/MM/YYYY"),
+                    "cantidad_personas": st.column_config.NumberColumn("Personas"),
+                    "estado_reserva": st.column_config.TextColumn("Estado"),
+                },
+            )
+
+
+# Sección de reportes analíticos: filtros, agrupaciones (GROUP BY/COUNT) y resumen financiero (SUM).
+with tab_reportes:
+    st.markdown('<p class="section-title">Reportes y analítica</p>', unsafe_allow_html=True)
+    st.markdown(
+        '<p class="section-desc">Consultas SQL de filtrado, demanda por categoría y resumen financiero.</p>',
+        unsafe_allow_html=True,
+    )
+
+    if not hay_conexion:
+        st.info("Esta sección necesita conexión con la base de datos.")
     else:
-        tabla_reservas = reservas_df.style.map(
-            lambda v: COLOR_ESTADO.get(v, ""), subset=["estado_reserva"]
-        )
-        st.dataframe(
-            tabla_reservas,
-            hide_index=True,
-            use_container_width=True,
-            column_config={
-                "id_reserva": st.column_config.NumberColumn("N.º", format="%d"),
-                "cliente": st.column_config.TextColumn("Cliente"),
-                "zona": st.column_config.TextColumn("Zona"),
-                "plato": st.column_config.TextColumn("Plato"),
-                "fecha_reserva": st.column_config.DateColumn("Fecha", format="DD/MM/YYYY"),
-                "cantidad_personas": st.column_config.NumberColumn("Personas"),
-                "estado_reserva": st.column_config.TextColumn("Estado"),
-            },
-        )
+        # ---------------------------------------------------------------------
+        # REPORTE 1: Buscador de reservas por rango de fechas o estado
+        # ---------------------------------------------------------------------
+        st.markdown("### 1. Buscador de reservas por fecha y estado")
+
+        rango_bd = consultar(
+            """SELECT COALESCE(MIN(fecha_reserva), CURRENT_DATE) AS fecha_min,
+                      COALESCE(MAX(fecha_reserva), CURRENT_DATE) AS fecha_max
+               FROM Reservas"""
+        )[0]
+
+        f_col1, f_col2, f_col3 = st.columns(3)
+        with f_col1:
+            fecha_inicio = st.date_input(
+                "Desde", value=rango_bd["fecha_min"], format="DD/MM/YYYY", key="rep_fecha_ini"
+            )
+        with f_col2:
+            fecha_fin = st.date_input(
+                "Hasta", value=rango_bd["fecha_max"], format="DD/MM/YYYY", key="rep_fecha_fin"
+            )
+        with f_col3:
+            estado_filtro = st.selectbox(
+                "Estado de reserva",
+                ["Todos"] + ESTADOS_RESERVA,
+                index=0,
+                key="rep_estado",
+            )
+
+        if fecha_inicio > fecha_fin:
+            st.warning("La fecha 'Desde' no puede ser posterior a la fecha 'Hasta'.")
+        else:
+            condicion_estado = ""
+            if estado_filtro in ESTADOS_RESERVA:
+                condicion_estado = f"AND r.estado_reserva = '{estado_filtro}'"
+
+            sql_reporte_1 = f"""
+                SELECT r.id_reserva,
+                       c.nombres AS cliente,
+                       z.nombre_zona AS zona,
+                       m.nombre_plato AS plato,
+                       r.fecha_reserva,
+                       r.cantidad_personas,
+                       (r.cantidad_personas * m.precio_unitario) AS subtotal,
+                       r.estado_reserva
+                FROM Reservas r
+                INNER JOIN Clientes c ON r.id_cliente = c.id_cliente
+                INNER JOIN Zonas_Mesas z ON r.id_zona = z.id_zona
+                INNER JOIN Menu_Platos m ON r.id_plato = m.id_plato
+                WHERE r.fecha_reserva BETWEEN '{fecha_inicio.isoformat()}' AND '{fecha_fin.isoformat()}'
+                  {condicion_estado}
+                ORDER BY r.fecha_reserva DESC, r.id_reserva DESC
+            """
+            df_rep1 = pd.DataFrame(consultar(sql_reporte_1))
+
+            if df_rep1.empty:
+                st.info("No se encontraron reservas con los filtros seleccionados.")
+            else:
+                df_rep1["subtotal"] = df_rep1["subtotal"].astype(float)
+                tabla_rep1 = df_rep1.style.map(
+                    lambda v: COLOR_ESTADO.get(v, ""), subset=["estado_reserva"]
+                )
+                st.dataframe(
+                    tabla_rep1,
+                    hide_index=True,
+                    use_container_width=True,
+                    column_config={
+                        "id_reserva": st.column_config.NumberColumn("N.º", format="%d"),
+                        "cliente": st.column_config.TextColumn("Cliente"),
+                        "zona": st.column_config.TextColumn("Zona"),
+                        "plato": st.column_config.TextColumn("Plato"),
+                        "fecha_reserva": st.column_config.DateColumn("Fecha", format="DD/MM/YYYY"),
+                        "cantidad_personas": st.column_config.NumberColumn("Personas"),
+                        "subtotal": st.column_config.NumberColumn("Total estimado", format="$%.2f"),
+                        "estado_reserva": st.column_config.TextColumn("Estado"),
+                    },
+                )
+
+        st.divider()
+
+        # ---------------------------------------------------------------------
+        # REPORTE 2: Platos más solicitados y zonas más reservadas (GROUP BY / COUNT)
+        # ---------------------------------------------------------------------
+        st.markdown("### 2. Demanda de platos y ocupación de zonas")
+
+        col_platos, col_zonas = st.columns(2)
+
+        with col_platos:
+            st.markdown("**Platos más solicitados**")
+            sql_platos = """
+                SELECT m.nombre_plato AS plato,
+                       m.categoria,
+                       COUNT(r.id_reserva) AS total_reservas,
+                       COALESCE(SUM(r.cantidad_personas), 0) AS total_porciones
+                FROM Menu_Platos m
+                LEFT JOIN Reservas r ON m.id_plato = r.id_plato
+                GROUP BY m.id_plato, m.nombre_plato, m.categoria
+                ORDER BY total_reservas DESC, total_porciones DESC
+            """
+            df_platos = pd.DataFrame(consultar(sql_platos))
+            if df_platos.empty:
+                st.info("Sin datos de platos.")
+            else:
+                st.dataframe(
+                    df_platos,
+                    hide_index=True,
+                    use_container_width=True,
+                    column_config={
+                        "plato": st.column_config.TextColumn("Plato"),
+                        "categoria": st.column_config.TextColumn("Categoría"),
+                        "total_reservas": st.column_config.NumberColumn("Reservas"),
+                        "total_porciones": st.column_config.NumberColumn("Porciones"),
+                    },
+                )
+                st.bar_chart(df_platos.set_index("plato")["total_reservas"], color="#2e7d4f")
+
+        with col_zonas:
+            st.markdown("**Zonas más reservadas**")
+            sql_zonas = """
+                SELECT z.nombre_zona AS zona,
+                       z.capacidad_maxima,
+                       COUNT(r.id_reserva) AS total_reservas,
+                       COALESCE(SUM(r.cantidad_personas), 0) AS total_personas
+                FROM Zonas_Mesas z
+                LEFT JOIN Reservas r ON z.id_zona = r.id_zona
+                GROUP BY z.id_zona, z.nombre_zona, z.capacidad_maxima
+                ORDER BY total_reservas DESC, total_personas DESC
+            """
+            df_zonas = pd.DataFrame(consultar(sql_zonas))
+            if df_zonas.empty:
+                st.info("Sin datos de zonas.")
+            else:
+                st.dataframe(
+                    df_zonas,
+                    hide_index=True,
+                    use_container_width=True,
+                    column_config={
+                        "zona": st.column_config.TextColumn("Zona"),
+                        "capacidad_maxima": st.column_config.NumberColumn("Capacidad"),
+                        "total_reservas": st.column_config.NumberColumn("Reservas"),
+                        "total_personas": st.column_config.NumberColumn("Personas"),
+                    },
+                )
+                st.bar_chart(df_zonas.set_index("zona")["total_reservas"], color="#3d9963")
+
+        st.divider()
+
+        # ---------------------------------------------------------------------
+        # REPORTE 3: Resumen financiero de reservas confirmadas (SUM)
+        # ---------------------------------------------------------------------
+        st.markdown("### 3. Resumen financiero (Reservas confirmadas)")
+
+        sql_ingresos = """
+            SELECT m.nombre_plato AS plato,
+                   COUNT(r.id_reserva) AS reservas_confirmadas,
+                   SUM(r.cantidad_personas) AS total_personas,
+                   m.precio_unitario,
+                   SUM(r.cantidad_personas * m.precio_unitario) AS ingreso_estimado
+            FROM Reservas r
+            INNER JOIN Menu_Platos m ON r.id_plato = m.id_plato
+            WHERE r.estado_reserva = 'Confirmada'
+            GROUP BY m.id_plato, m.nombre_plato, m.precio_unitario
+            ORDER BY ingreso_estimado DESC
+        """
+        df_ingresos = pd.DataFrame(consultar(sql_ingresos))
+
+        if df_ingresos.empty:
+            st.info("Aún no existen reservas con estado 'Confirmada' para calcular ingresos.")
+        else:
+            df_ingresos["precio_unitario"] = df_ingresos["precio_unitario"].astype(float)
+            df_ingresos["ingreso_estimado"] = df_ingresos["ingreso_estimado"].astype(float)
+
+            ingreso_total = df_ingresos["ingreso_estimado"].sum()
+            total_confirmadas = int(df_ingresos["reservas_confirmadas"].sum())
+            total_comensales = int(df_ingresos["total_personas"].sum())
+
+            m1, m2, m3 = st.columns(3)
+            m1.metric("Ingreso estimado confirmado", f"${ingreso_total:,.2f}")
+            m2.metric("Reservas confirmadas", total_confirmadas)
+            m3.metric("Comensales confirmados", total_comensales)
+            st.write("")
+
+            st.dataframe(
+                df_ingresos,
+                hide_index=True,
+                use_container_width=True,
+                column_config={
+                    "plato": st.column_config.TextColumn("Plato"),
+                    "reservas_confirmadas": st.column_config.NumberColumn("Reservas conf."),
+                    "total_personas": st.column_config.NumberColumn("Total personas"),
+                    "precio_unitario": st.column_config.NumberColumn("Precio unitario", format="$%.2f"),
+                    "ingreso_estimado": st.column_config.NumberColumn("Ingreso estimado", format="$%.2f"),
+                },
+            )
